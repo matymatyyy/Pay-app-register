@@ -1,0 +1,92 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Compilar APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Pruebas del núcleo (Excel, montos, totales)
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
+
+      - name: Compilar APK release
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Marcar errores de compilación
+        if: failure()
+        run: cat test.log build.log 2>/dev/null > all.log; python3 ci/annotate.py all.log
+
+      - name: Revisar firma y contenido del APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          {
+            "$BT/aapt2" dump badging "$APK" | head -30
+            "$BT/apksigner" verify --verbose --print-certs "$APK"
+            ls -la "$APK"
+          } 2>&1 | tee apk-info.txt
+          mkdir -p dist
+          cp "$APK" dist/Gastos.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-output
+          path: |
+            dist/Gastos.apk
+            build.log
+            test.log
+            apk-info.txt
+          if-no-files-found: warn
+
+  publish:
+    name: Publicar APK
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+
+      - name: Publicar APK en la versión "ci"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p assets
+          for f in dist/Gastos.apk build.log test.log apk-info.txt; do
+            [ -f "out/build-output/$f" ] && cp "out/build-output/$f" assets/
+          done
+          ls -la assets
+          gh release delete ci --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create ci assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Compilación de prueba" \
+            --notes "Commit ${GITHUB_SHA::7}. Compilación: ${{ needs.build.result }}."
