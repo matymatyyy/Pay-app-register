@@ -50,11 +50,6 @@ class ExpenseStore(private val file: File) {
                     .put("notes", e.notes),
             )
         }
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        file.writeAtomically(arr.toString())
     }
 }

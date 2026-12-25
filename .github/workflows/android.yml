@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, gastos-2.0]
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +27,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Pruebas del núcleo (Excel, montos, totales)
+      - name: Pruebas del código de la planilla
+        run: |
+          set -o pipefail
+          node ci/planilla_test.js 2>&1 | tee planilla.log
+
+      - name: Pruebas del núcleo (Excel, montos, totales, plan, envío)
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
@@ -39,7 +44,9 @@ jobs:
 
       - name: Marcar errores de compilación
         if: failure()
-        run: cat test.log build.log 2>/dev/null > all.log; python3 ci/annotate.py all.log
+        run: |
+          cat planilla.log test.log build.log 2>/dev/null > all.log
+          python3 ci/annotate.py all.log
 
       - name: Revisar firma y contenido del APK
         run: |
@@ -59,34 +66,85 @@ jobs:
           name: build-output
           path: |
             dist/Gastos.apk
-            build.log
-            test.log
+            *.log
             apk-info.txt
+            app/build/test-results/**/*.xml
+          if-no-files-found: warn
+
+  emulator:
+    name: Probar en un Android virtual
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+          path: out
+
+      - name: Bajar la versión 1.0 para probar la actualización
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download ci --repo "$GITHUB_REPOSITORY" --pattern Gastos.apk --dir old
+
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Recorrer la app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash -c "set -o pipefail; python3 ci/ui_test.py old/Gastos.apk out/dist/Gastos.apk capturas 2>&1 | tee ui.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-output
+          path: |
+            ui.log
+            capturas/*.png
           if-no-files-found: warn
 
   publish:
     name: Publicar APK
-    needs: build
-    if: always()
+    needs: [build, emulator]
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
 
-      - name: Publicar APK en la versión "ci"
+      # main publica una versión para instalar; las otras ramas, una de prueba con los registros y capturas.
+      - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
+          OK: ${{ needs.build.result == 'success' && needs.emulator.result == 'success' }}
         run: |
-          mkdir -p assets
-          for f in dist/Gastos.apk build.log test.log apk-info.txt; do
-            [ -f "out/build-output/$f" ] && cp "out/build-output/$f" assets/
-          done
-          ls -la assets
-          gh release delete ci --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create ci assets/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Compilación de prueba" \
-            --notes "Commit ${GITHUB_SHA::7}. Compilación: ${{ needs.build.result }}."
+          find out -type f | head -80
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            [ "$OK" = true ] || { echo "No se publica: algo falló"; exit 1; }
+            gh release create "build-$GITHUB_RUN_NUMBER" out/build-output/dist/Gastos.apk \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+              --title "Gastos (compilación $GITHUB_RUN_NUMBER)" \
+              --notes "Descargá Gastos.apk e instalalo encima de la versión anterior: tus gastos quedan."
+          else
+            mkdir -p assets
+            cp out/build-output/dist/Gastos.apk out/build-output/*.log out/build-output/apk-info.txt assets/ 2>/dev/null || true
+            cp out/ui-output/ui.log assets/ 2>/dev/null || true
+            tar czf assets/capturas.tgz -C out/ui-output capturas 2>/dev/null || rm -f assets/capturas.tgz
+            find out/build-output -name 'TEST-*.xml' -print0 | tar czf assets/pruebas.tgz --null -T - 2>/dev/null || true
+            gh release delete pruebas --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            gh release create pruebas assets/* --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Pruebas de $GITHUB_REF_NAME" --notes "Commit ${GITHUB_SHA::7}. Compilación: ${{ needs.build.result }}. Emulador: ${{ needs.emulator.result }}."
+          fi

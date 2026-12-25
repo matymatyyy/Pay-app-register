@@ -10,3 +10,5 @@
 .cxx/
 /dist/
 /build.log
+/*.log
+__pycache__/

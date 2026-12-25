@@ -1,8 +1,6 @@
 package com.maty.gastos.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,13 +12,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -30,7 +23,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,39 +33,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.maty.gastos.data.Currency
-import com.maty.gastos.data.DEFAULT_CATEGORIES
-import com.maty.gastos.data.DEFAULT_PAYMENT_METHODS
 import com.maty.gastos.data.Expense
+import com.maty.gastos.data.categoriesByUse
 import com.maty.gastos.data.parseAmount
+import com.maty.gastos.data.paymentMethods
 import java.math.BigDecimal
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
     initial: Expense?,
+    /** Datos ya puestos en la carga rápida, para un gasto nuevo. */
+    prefill: Expense?,
     allExpenses: List<Expense>,
     onSave: (Expense) -> Unit,
     onDelete: (Expense) -> Unit,
     onBack: () -> Unit,
 ) {
-    var epochDay by rememberSaveable { mutableStateOf((initial?.date ?: LocalDate.now()).toEpochDay()) }
-    var description by rememberSaveable { mutableStateOf(initial?.description.orEmpty()) }
-    var category by rememberSaveable { mutableStateOf(initial?.category.orEmpty()) }
+    val start = initial ?: prefill
+    var epochDay by rememberSaveable { mutableStateOf((start?.date ?: LocalDate.now()).toEpochDay()) }
+    var description by rememberSaveable { mutableStateOf(start?.description.orEmpty()) }
+    var category by rememberSaveable { mutableStateOf(start?.category.orEmpty()) }
     var amountText by rememberSaveable {
-        mutableStateOf(initial?.amount?.toPlainString()?.replace('.', ',').orEmpty())
+        mutableStateOf(start?.amount?.takeIf { it.signum() != 0 }?.toPlainString()?.replace('.', ',').orEmpty())
     }
-    var currency by rememberSaveable { mutableStateOf((initial?.currency ?: Currency.ARS).code) }
-    var payment by rememberSaveable { mutableStateOf(initial?.paymentMethod.orEmpty()) }
-    var notes by rememberSaveable { mutableStateOf(initial?.notes.orEmpty()) }
-    var showDate by remember { mutableStateOf(false) }
+    var currency by rememberSaveable { mutableStateOf((start?.currency ?: Currency.ARS).code) }
+    var payment by rememberSaveable { mutableStateOf(start?.paymentMethod.orEmpty()) }
+    var notes by rememberSaveable { mutableStateOf(start?.notes.orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var triedSave by remember { mutableStateOf(false) }
 
-    val categories = remember(allExpenses) { (DEFAULT_CATEGORIES + allExpenses.map { it.category }).filter { it.isNotBlank() }.distinct() }
-    val payments = remember(allExpenses) { (DEFAULT_PAYMENT_METHODS + allExpenses.map { it.paymentMethod }).filter { it.isNotBlank() }.distinct() }
+    val categories = remember(allExpenses) { allExpenses.categoriesByUse(LocalDate.now()) }
+    val payments = remember(allExpenses) { allExpenses.paymentMethods() }
 
     val amount: BigDecimal? = parseAmount(amountText)?.takeIf { it.signum() > 0 }
     val amountError = triedSave && amount == null
@@ -115,22 +107,12 @@ fun EditorScreen(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box {
-                OutlinedTextField(
-                    value = formatDate(LocalDate.ofEpochDay(epochDay)),
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Fecha") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                // Capa transparente para abrir el calendario al tocar el campo.
-                Box(Modifier.matchParentSize().clickable { showDate = true })
-            }
+            DateField("Fecha", LocalDate.ofEpochDay(epochDay), { epochDay = it.toEpochDay() })
             OutlinedTextField(
                 value = description, onValueChange = { description = it },
                 label = { Text("Descripción") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
-            SuggestField("Categoría", category, { category = it }, categories, categoryError)
+            SuggestField("Categoría", category, { category = it }, categories, if (categoryError) "Elegí o escribí una categoría" else null)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = amountText, onValueChange = { amountText = it },
@@ -145,26 +127,12 @@ fun EditorScreen(
                     }
                 }
             }
-            SuggestField("Medio de pago", payment, { payment = it }, payments, false)
+            SuggestField("Medio de pago", payment, { payment = it }, payments)
             OutlinedTextField(
                 value = notes, onValueChange = { notes = it },
                 label = { Text("Notas") }, minLines = 2, modifier = Modifier.fillMaxWidth(),
             )
         }
-    }
-
-    if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = epochDay * 86_400_000L)
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { epochDay = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay() }
-                    showDate = false
-                }) { Text("Aceptar") }
-            },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancelar") } },
-        ) { DatePicker(state = state) }
     }
 
     if (confirmDelete && initial != null) {
@@ -175,33 +143,5 @@ fun EditorScreen(
             confirmButton = { TextButton(onClick = { onDelete(initial) }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
         )
-    }
-}
-
-/** Campo de texto libre con una lista de sugerencias que se despliega con la flecha. */
-@Composable
-private fun SuggestField(
-    label: String,
-    value: String,
-    onChange: (String) -> Unit,
-    options: List<String>,
-    isError: Boolean,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = value, onValueChange = onChange,
-            label = { Text(label) }, singleLine = true, isError = isError,
-            supportingText = if (isError) ({ Text("Elegí o escribí una categoría") }) else null,
-            trailingIcon = {
-                IconButton(onClick = { open = true }) { Icon(Icons.Filled.ArrowDropDown, contentDescription = "Ver opciones") }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { o ->
-                DropdownMenuItem(text = { Text(o) }, onClick = { onChange(o); open = false })
-            }
-        }
     }
 }

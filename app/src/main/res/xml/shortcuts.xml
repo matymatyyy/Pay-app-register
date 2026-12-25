@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="carga_rapida"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_mas"
+        android:shortcutLongLabel="@string/carga_rapida"
+        android:shortcutShortLabel="@string/carga_rapida">
+        <intent
+            android:action="com.maty.gastos.action.QUICK_ADD"
+            android:targetClass="com.maty.gastos.MainActivity"
+            android:targetPackage="com.maty.gastos" />
+    </shortcut>
+</shortcuts>

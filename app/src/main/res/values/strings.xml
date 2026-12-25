@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gastos</string>
+    <string name="carga_rapida">Cargar gasto</string>
+    <string name="widget_descripcion">Lo gastado en el mes y un botón para cargar un gasto</string>
+    <string name="widget_titulo">Gastaste este mes</string>
+    <string name="widget_total">$ 0,00</string>
+    <string name="widget_mas">+</string>
 </resources>
