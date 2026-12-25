@@ -1,6 +1,5 @@
 package com.maty.gastos.data
 
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -9,8 +8,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.math.BigDecimal
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.LocalDate
+import kotlin.concurrent.thread
 
 class SheetSyncTest {
     private val e = Expense(7, LocalDate.of(2026, 12, 25), "Pan dulce ñ", "Supermercado", BigDecimal("1500.5"), Currency.ARS, "Débito", "")
@@ -38,18 +39,42 @@ class SheetSyncTest {
 
     /** Imita a Apps Script: el POST contesta 302 y la respuesta se lee con GET en otra dirección. */
     private fun withServer(reply: String, status: Int = 200, block: (String, List<String>) -> Unit) {
-        val log = ArrayList<String>()
-        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        s.createContext("/exec") { x ->
-            log.add(x.requestMethod + " " + x.requestBody.readBytes().toString(Charsets.UTF_8))
-            x.responseHeaders.add("Location", "/echo"); x.sendResponseHeaders(302, -1); x.close()
+        val log = java.util.Collections.synchronizedList(ArrayList<String>())
+        val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) {
+                val s = runCatching { server.accept() }.getOrNull() ?: break
+                s.use {
+                    val input = it.getInputStream()
+                    fun line(): String {
+                        val sb = StringBuilder()
+                        while (true) { val c = input.read(); if (c < 0 || c == '\n'.code) break; if (c != '\r'.code) sb.append(c.toChar()) }
+                        return sb.toString()
+                    }
+                    val request = line().split(" ")
+                    var length = 0
+                    while (true) {
+                        val h = line()
+                        if (h.isEmpty()) break
+                        if (h.startsWith("Content-Length:", ignoreCase = true)) length = h.substringAfter(':').trim().toInt()
+                    }
+                    val body = ByteArray(length)
+                    var n = 0
+                    while (n < length) { val r = input.read(body, n, length - n); if (r < 0) break; n += r }
+                    log.add(request[0] + " " + body.toString(Charsets.UTF_8))
+                    val out = it.getOutputStream()
+                    if (request[1] == "/exec") {
+                        out.write("HTTP/1.1 302 Found\r\nLocation: /echo\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    } else {
+                        val b = reply.toByteArray()
+                        out.write("HTTP/1.1 $status X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        out.write(b)
+                    }
+                    out.flush()
+                }
+            }
         }
-        s.createContext("/echo") { x ->
-            log.add(x.requestMethod + " " + x.requestBody.readBytes().toString(Charsets.UTF_8))
-            val b = reply.toByteArray(); x.sendResponseHeaders(status, b.size.toLong()); x.responseBody.use { it.write(b) }
-        }
-        s.start()
-        try { block("http://127.0.0.1:${s.address.port}/exec", log) } finally { s.stop(0) }
+        server.use { block("http://127.0.0.1:${it.localPort}/exec", log) }
     }
 
     @Test fun sendsAndFollowsRedirect() = withServer("""{"ok":true,"resultados":[{"id":"a","agregadas":2},{"id":"b","problema":"no está"}]}""") { url, log ->
