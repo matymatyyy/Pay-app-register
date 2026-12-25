@@ -93,23 +93,7 @@ fun InstallmentsScreen(
                 }
             }
         }
-        if (months.size > 1) {
-            item { Text("Los próximos meses", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleSmall) }
-            items(months.drop(1), key = { "m" + it.month }) { m ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(formatMonth(m.month))
-                        if (m.items.isNotEmpty()) Text(
-                            m.items.joinToString(", ") { it.plan.name }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(formatMoney(m.total), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
-                }
-                HorizontalDivider()
-            }
-        }
-        item { Text("Compras", Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+        item { Text("Compras", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleSmall) }
         items(ordered, key = { it.id }) { p ->
             Row(
                 Modifier.fillMaxWidth().clickable { onOpen(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -128,6 +112,22 @@ fun InstallmentsScreen(
                 if (!p.finished) OutlinedButton(onClick = { onPay(p) }, modifier = Modifier.padding(start = 12.dp)) { Text("Pagar") }
             }
             HorizontalDivider()
+        }
+        if (months.size > 1) {
+            item { Text("Los próximos meses", Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+            items(months.drop(1), key = { "m" + it.month }) { m ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(formatMonth(m.month))
+                        if (m.items.isNotEmpty()) Text(
+                            m.items.joinToString(", ") { it.plan.name }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(formatMoney(m.total), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
+                }
+                HorizontalDivider()
+            }
         }
         item { Box(Modifier.padding(40.dp)) }
     }

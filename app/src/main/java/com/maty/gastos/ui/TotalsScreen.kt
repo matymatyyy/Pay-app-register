@@ -97,7 +97,7 @@ private fun TotalCard(title: String, money: Money) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text("${money.count} gastos", style = MaterialTheme.typography.bodySmall)
+                Text(if (money.count == 1) "1 gasto" else "${money.count} gastos", style = MaterialTheme.typography.bodySmall)
             }
             MoneyColumns(money, bold = true)
         }
@@ -116,7 +116,7 @@ private fun CategoriesList(expenses: List<Expense>, month: YearMonth?) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(cat, style = MaterialTheme.typography.bodyLarge)
-                    Text("${money.count} gastos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (money.count == 1) "1 gasto" else "${money.count} gastos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 MoneyColumns(money)
             }
@@ -132,7 +132,7 @@ private fun MonthsList(months: List<Pair<YearMonth, Money>>) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(formatMonth(m), style = MaterialTheme.typography.bodyLarge)
-                    Text("${money.count} gastos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (money.count == 1) "1 gasto" else "${money.count} gastos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 MoneyColumns(money)
             }
